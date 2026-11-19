@@ -1,11 +1,239 @@
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from urllib.parse import urlencode
+import secrets
+import httpx
+from fastapi import Query
 
-# Create the FastAPI application
+from app.github_client import get_user, get_repos, get_issues
+
+
+
+from app.config import (
+    GITHUB_CLIENT_ID,
+    GITHUB_CLIENT_SECRET,
+    GITHUB_REDIRECT_URI
+)
+
 app = FastAPI(title="SaaS Backup and Recovery Agent")
+
+# Temporarily store OAuth states during login
+oauth_states = set()
+
+# Temporary storage for local development only
+user_tokens = {}
 
 
 # Health check endpoint
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+# Redirect the user to GitHub for authorization
+@app.get("/auth/login")
+def github_login():
+
+    if not GITHUB_CLIENT_ID or not GITHUB_REDIRECT_URI:
+        raise HTTPException(
+            status_code=500,
+            detail="GitHub OAuth configuration is missing"
+        )
+
+    # Generate a random state to protect against CSRF attacks
+    state = secrets.token_urlsafe(32)
+    oauth_states.add(state)
+
+    # Parameters required by GitHub
+    params = {
+        "client_id": GITHUB_CLIENT_ID,
+        "redirect_uri": GITHUB_REDIRECT_URI,
+        "scope": "read:user public_repo",
+        "state": state
+    }
+
+    # Build GitHub authorization URL
+    github_url = (
+        "https://github.com/login/oauth/authorize?"
+        + urlencode(params)
+    )
+
+    return RedirectResponse(url=github_url)
+
+
+
+
+# Handle the callback from GitHub
+@app.get("/auth/callback")
+def github_callback(
+    code: str = Query(None),
+    state: str = Query(None),
+    error: str = Query(None)
+):
+    # Check whether the user denied authorization
+    if error:
+        raise HTTPException(
+            status_code=400,
+            detail="GitHub authorization was denied"
+        )
+
+    # Validate the state to protect against CSRF
+    if not state or state not in oauth_states:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid OAuth state"
+        )
+
+    # Remove the state after validation
+    oauth_states.remove(state)
+
+    if not code:
+        raise HTTPException(
+            status_code=400,
+            detail="Authorization code is missing"
+        )
+
+    # Exchange the authorization code for an access token
+    token_url = "https://github.com/login/oauth/access_token"
+
+    payload = {
+        "client_id": GITHUB_CLIENT_ID,
+        "client_secret": GITHUB_CLIENT_SECRET,
+        "code": code,
+        "redirect_uri": GITHUB_REDIRECT_URI
+    }
+
+    headers = {
+        "Accept": "application/json"
+    }
+
+    try:
+        response = httpx.post(
+            token_url,
+            data=payload,
+            headers=headers,
+            timeout=10.0
+        )
+        response.raise_for_status()
+        token_data = response.json()
+
+        if "error" in token_data or "access_token" not in token_data:
+            raise HTTPException(
+                status_code=400,
+                detail="Could not obtain GitHub access token"
+            )
+
+        access_token = token_data["access_token"]
+
+        # Get the GitHub user's profile
+        user_response = httpx.get(
+            "https://api.github.com/user",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/vnd.github+json"
+            },
+            timeout=10.0
+        )
+        user_response.raise_for_status()
+
+        github_user = user_response.json()
+        username = github_user["login"]
+
+        # Temporarily store tokens for local testing
+        user_tokens[username] = {
+            "access_token": access_token,
+            "refresh_token": token_data.get("refresh_token")
+        }
+
+        return {
+            "message": "GitHub connected successfully",
+            "github_username": username
+        }
+
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to communicate with GitHub"
+        )
+
+
+
+
+
+@app.get("/test-github-user")
+def test_github_user():
+    token = user_tokens.get("anuannmariya708")
+
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Please connect GitHub first"
+        )
+
+    return get_user(token["access_token"])
+
+
+
+
+
+
+# Return repositories accessible to the connected GitHub user
+@app.get("/github/repos")
+def github_repositories():
+    token_data = user_tokens.get("anuannmariya708")
+
+    if not token_data:
+        raise HTTPException(
+            status_code=401,
+            detail="Please connect GitHub first"
+        )
+
+    repos = get_repos(token_data["access_token"])
+
+    return {
+        "total_repositories": len(repos),
+        "repositories": [
+            {
+                "name": repo["name"],
+                "full_name": repo["full_name"],
+                "private": repo["private"]
+            }
+            for repo in repos
+        ]
+    }
+
+
+
+
+
+
+# Return issues from a specific GitHub repository
+@app.get("/github/repos/{owner}/{repo}/issues")
+def github_issues(owner: str, repo: str):
+    token_data = user_tokens.get("anuannmariya708")
+
+    if not token_data:
+        raise HTTPException(
+            status_code=401,
+            detail="Please connect GitHub first"
+        )
+
+    issues = get_issues(
+        token_data["access_token"],
+        owner,
+        repo
+    )
+
+    return {
+        "total_issues": len(issues),
+        "issues": [
+            {
+                "number": issue["number"],
+                "title": issue["title"],
+                "state": issue["state"],
+                "html_url": issue["html_url"]
+            }
+            for issue in issues
+        ]
+    }
