@@ -23,6 +23,8 @@ from fastapi import Request
 
 from app.webhook_service import verify_signature, process_webhook
 
+from app.graph_db import get_repo_graph
+
 
 from app.config import (
     GITHUB_CLIENT_ID,
@@ -355,3 +357,24 @@ async def github_webhook(request: Request):
         )
 
     return process_webhook(event, payload)
+
+
+# Return repository and issue relationships from Neo4j
+@app.get("/graph/{owner}/{repo}")
+def repository_graph(owner: str, repo: str):
+
+    try:
+        graph_data = get_repo_graph(owner, repo)
+
+        return {
+            "owner": owner,
+            "repo": repo,
+            "total_issues": len(graph_data),
+            "issues": graph_data
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not retrieve graph data: {str(error)}"
+        )

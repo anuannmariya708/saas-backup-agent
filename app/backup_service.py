@@ -5,6 +5,8 @@ from app.s3_storage import upload_json
 from app.database import SessionLocal
 from app.models import Backup
 
+from app.graph_db import save_repo_graph
+
 
 # Create a backup of a GitHub repository and its issues
 def create_backup(token: str, owner: str, repo: str):
@@ -57,6 +59,12 @@ def create_backup(token: str, owner: str, repo: str):
         db.add(backup_record)
         db.commit()
         db.refresh(backup_record)
+
+                # Save repository and issue relationships in Neo4j
+        try:
+            save_repo_graph(owner, repo, issues)
+        except Exception as error:
+            print(f"Neo4j graph update failed: {error}")
 
         return {
             "message": "Backup uploaded successfully",
