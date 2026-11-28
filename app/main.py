@@ -8,6 +8,8 @@ from fastapi import Query
 
 from app.github_client import get_user, get_repos, get_issues
 
+from app.backup_service import create_backup
+
 
 
 from app.config import (
@@ -237,3 +239,36 @@ def github_issues(owner: str, repo: str):
             for issue in issues
         ]
     }
+
+
+
+
+
+# Create a backup of a GitHub repository
+@app.post("/backup/{owner}/{repo}")
+def backup_repository(owner: str, repo: str):
+    token_data = user_tokens.get("anuannmariya708")
+
+    if not token_data:
+        raise HTTPException(
+            status_code=401,
+            detail="Please connect GitHub first"
+        )
+
+    try:
+        result = create_backup(
+            token_data["access_token"],
+            owner,
+            repo
+        )
+
+        return result
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+
+
