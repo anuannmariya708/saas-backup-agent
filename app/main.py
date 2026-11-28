@@ -16,6 +16,7 @@ from fastapi import Depends
 from app.database import get_db
 from app.models import Backup
 
+from app.recovery_service import preview_restore
 
 
 from app.config import (
@@ -301,5 +302,24 @@ def list_backups(db: Session = Depends(get_db)):
             for backup in backups
         ]
     }
+
+# Preview the recovery of a selected backup
+@app.get("/restore/{backup_id}/preview")
+def restore_preview(backup_id: int):
+
+    try:
+        return preview_restore(backup_id)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
 
 
