@@ -18,6 +18,11 @@ from app.models import Backup
 
 from app.recovery_service import preview_restore
 
+import json
+from fastapi import Request
+
+from app.webhook_service import verify_signature, process_webhook
+
 
 from app.config import (
     GITHUB_CLIENT_ID,
@@ -323,3 +328,30 @@ def restore_preview(backup_id: int):
         )
 
 
+@app.post("/webhooks/github")
+async def github_webhook(request: Request):
+
+    # Read the original request body
+    body = await request.body()
+
+    # Get GitHub signature and event type
+    signature = request.headers.get("x-hub-signature-256")
+    event = request.headers.get("x-github-event")
+
+    # Verify the request signature
+    if not verify_signature(body, signature):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid webhook signature"
+        )
+
+    # Parse the JSON payload
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid JSON payload"
+        )
+
+    return process_webhook(event, payload)
