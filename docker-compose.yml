@@ -1,5 +1,24 @@
 
 services:
+  app:
+    build: .
+    container_name: saas-backup-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: backup_agent
+      DB_USER: backup_user
+      DB_PASSWORD: backup_password
+      NEO4J_URI: bolt://neo4j:7687
+    depends_on:
+      - postgres
+      - neo4j
+
   postgres:
     image: postgres:16
     container_name: saas-backup-postgres
