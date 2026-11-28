@@ -10,6 +10,12 @@ from app.github_client import get_user, get_repos, get_issues
 
 from app.backup_service import create_backup
 
+from sqlalchemy.orm import Session
+from fastapi import Depends
+
+from app.database import get_db
+from app.models import Backup
+
 
 
 from app.config import (
@@ -270,5 +276,30 @@ def backup_repository(owner: str, repo: str):
             detail=str(error)
         )
 
+
+# Return all backup records stored in PostgreSQL
+@app.get("/backups")
+def list_backups(db: Session = Depends(get_db)):
+
+    backups = (
+        db.query(Backup)
+        .order_by(Backup.created_at.desc())
+        .all()
+    )
+
+    return {
+        "total_backups": len(backups),
+        "backups": [
+            {
+                "id": backup.id,
+                "owner": backup.owner,
+                "repo": backup.repo,
+                "s3_key": backup.s3_key,
+                "issue_count": backup.issue_count,
+                "created_at": backup.created_at
+            }
+            for backup in backups
+        ]
+    }
 
 

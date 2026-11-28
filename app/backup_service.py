@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 
 from app.github_client import get_user, get_repos, get_issues
 from app.s3_storage import upload_json
+from app.database import SessionLocal
+from app.models import Backup
 
 
 # Create a backup of a GitHub repository and its issues
@@ -23,25 +25,49 @@ def create_backup(token: str, owner: str, repo: str):
 
     issues = get_issues(token, owner, repo)
 
+    backup_time = datetime.now(timezone.utc)
+
     backup_data = {
         "owner": owner,
         "repository": repo,
-        "backup_time": datetime.now(timezone.utc).isoformat(),
+        "backup_time": backup_time.isoformat(),
         "github_user": user["login"],
         "repository_details": repository,
         "issues": issues
     }
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-
+    timestamp = backup_time.strftime("%Y%m%dT%H%M%SZ")
     s3_key = f"backups/{owner}/{repo}/{timestamp}.json"
 
+    # First, upload the backup data to S3
     upload_json(s3_key, backup_data)
 
-    return {
-        "message": "Backup uploaded successfully",
-        "s3_key": s3_key,
-        "issue_count": len(issues)
-    }
+    # Then, save backup metadata in PostgreSQL
+    db = SessionLocal()
 
+    try:
+        backup_record = Backup(
+            owner=owner,
+            repo=repo,
+            s3_key=s3_key,
+            issue_count=len(issues),
+            created_at=backup_time
+        )
 
+        db.add(backup_record)
+        db.commit()
+        db.refresh(backup_record)
+
+        return {
+            "message": "Backup uploaded successfully",
+            "backup_id": backup_record.id,
+            "s3_key": s3_key,
+            "issue_count": len(issues)
+        }
+
+    except Exception:
+        db.rollback()
+        raise
+
+    finally:
+        db.close()
