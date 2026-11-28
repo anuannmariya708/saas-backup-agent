@@ -23,28 +23,38 @@ def verify_signature(payload: bytes, signature: str) -> bool:
 def process_webhook(event: str, payload: dict):
     """Process supported GitHub webhook events."""
 
-    if event != "issues":
-        return {
-            "message": "Event received but not processed",
-            "event": event
-        }
-
-    action = payload.get("action")
-
-    if action not in ["opened", "edited", "closed"]:
-        return {
-            "message": "Issue action ignored",
-            "action": action
-        }
-
     repository = payload.get("repository", {})
-    issue = payload.get("issue", {})
+    full_name = repository.get("full_name")
+
+    if event == "push":
+        return {
+            "message": "GitHub push event received successfully",
+            "event": event,
+            "repository": full_name,
+            "ref": payload.get("ref")
+        }
+
+    if event == "issues":
+        action = payload.get("action")
+
+        if action not in ["opened", "edited", "closed"]:
+            return {
+                "message": "Issue action ignored",
+                "action": action
+            }
+
+        issue = payload.get("issue", {})
+
+        return {
+            "message": "GitHub issue event received successfully",
+            "event": event,
+            "action": action,
+            "repository": full_name,
+            "issue_number": issue.get("number"),
+            "issue_title": issue.get("title")
+        }
 
     return {
-        "message": "GitHub issue event received successfully",
-        "event": event,
-        "action": action,
-        "repository": repository.get("full_name"),
-        "issue_number": issue.get("number"),
-        "issue_title": issue.get("title")
+        "message": "Event received but not processed",
+        "event": event
     }

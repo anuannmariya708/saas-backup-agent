@@ -335,22 +335,17 @@ def restore_preview(backup_id: int):
 
 @app.post("/webhooks/github")
 async def github_webhook(request: Request):
-
-    # Read the original request body
     body = await request.body()
 
-    # Get GitHub signature and event type
     signature = request.headers.get("x-hub-signature-256")
     event = request.headers.get("x-github-event")
 
-    # Verify the request signature
     if not verify_signature(body, signature):
         raise HTTPException(
             status_code=401,
             detail="Invalid webhook signature"
         )
 
-    # Parse the JSON payload
     try:
         payload = json.loads(body)
     except json.JSONDecodeError:
@@ -359,7 +354,37 @@ async def github_webhook(request: Request):
             detail="Invalid JSON payload"
         )
 
-    return process_webhook(event, payload)
+    result = process_webhook(event, payload)
+
+    if event in ["push", "issues"]:
+        repository = payload.get("repository", {})
+        full_name = repository.get("full_name")
+
+        if not full_name:
+            raise HTTPException(
+                status_code=400,
+                detail="Repository information is missing"
+            )
+
+        owner, repo = full_name.split("/", 1)
+
+        token_data = user_tokens.get("anuannmariya708")
+
+        if not token_data:
+            raise HTTPException(
+                status_code=401,
+                detail="Please connect GitHub first"
+            )
+
+        backup_result = create_backup(
+            token_data["access_token"],
+            owner,
+            repo
+        )
+
+        result["backup"] = backup_result
+
+    return result
 
 
 # Return repository and issue relationships from Neo4j
