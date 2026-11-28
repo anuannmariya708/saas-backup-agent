@@ -25,6 +25,9 @@ from app.webhook_service import verify_signature, process_webhook
 
 from app.graph_db import get_repo_graph
 
+from app.agent import build_agent
+from pydantic import BaseModel
+
 
 from app.config import (
     GITHUB_CLIENT_ID,
@@ -377,4 +380,36 @@ def repository_graph(owner: str, repo: str):
         raise HTTPException(
             status_code=500,
             detail=f"Could not retrieve graph data: {str(error)}"
+        )
+
+
+    # Request format for the AI agent chat endpoint
+class AgentChatRequest(BaseModel):
+    message: str
+
+
+# Send a message to the LangGraph agent
+@app.post("/agent/chat")
+def agent_chat(request: AgentChatRequest):
+
+    try:
+        agent = build_agent()
+
+        result = agent.invoke({
+            "messages": [
+                {"role": "user", "content": request.message}
+            ]
+        })
+
+        answer = result["messages"][-1].content
+
+        return {
+            "message": request.message,
+            "answer": answer
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Agent request failed: {str(error)}"
         )
