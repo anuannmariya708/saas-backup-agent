@@ -32,7 +32,8 @@ from pydantic import BaseModel
 from app.config import (
     GITHUB_CLIENT_ID,
     GITHUB_CLIENT_SECRET,
-    GITHUB_REDIRECT_URI
+    GITHUB_REDIRECT_URI,
+    GITHUB_WEBHOOK_SECRET
 )
 
 app = FastAPI(title="SaaS Backup and Recovery Agent")
@@ -340,12 +341,19 @@ async def github_webhook(request: Request):
     signature = request.headers.get("x-hub-signature-256")
     event = request.headers.get("x-github-event")
 
-    if not verify_signature(body, signature):
-        raise HTTPException(
+    signature_valid = verify_signature(body, signature)
+
+    print(
+         f"Webhook signature check: valid={signature_valid}, "
+         f"secret_present={bool(GITHUB_WEBHOOK_SECRET)}, "
+         f"signature_present={bool(signature)}"
+    )
+
+    if not signature_valid:
+       raise HTTPException(
             status_code=401,
             detail="Invalid webhook signature"
-        )
-
+    )
     try:
         payload = json.loads(body)
     except json.JSONDecodeError:
