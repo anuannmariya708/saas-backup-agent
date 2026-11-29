@@ -7,6 +7,17 @@ jobs:
   # Run tests whenever code is pushed
   test:
     runs-on: self-hosted
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: test_db
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      S3_BUCKET_NAME: test-bucket
+      AWS_REGION: ap-southeast-2
+      AWS_DEFAULT_REGION: ap-southeast-2
+      AWS_ACCESS_KEY_ID: testing
+      AWS_SECRET_ACCESS_KEY: testing
     steps:
       # Download repository code
       - name: Checkout code
