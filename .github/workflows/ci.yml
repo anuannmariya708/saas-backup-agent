@@ -1,0 +1,40 @@
+name: SaaS Backup Agent CI/CD
+
+on:
+  push:
+
+jobs:
+  # Run tests whenever code is pushed
+  test:
+    runs-on: self-hosted
+    steps:
+      # Download repository code
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Install Python 3.11
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Install dependencies
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Run automated tests
+      - name: Run tests
+        run: pytest -v
+
+  # Deploy only after tests pass on main
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: self-hosted
+    steps:
+      # Pull latest code and rebuild containers on EC2
+      - name: Deploy to EC2
+        run: |
+          cd ~/saas-backup-agent
+          git pull origin main
+          docker compose up -d --build
