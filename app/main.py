@@ -36,7 +36,20 @@ from app.config import (
     GITHUB_WEBHOOK_SECRET
 )
 
-app = FastAPI(title="SaaS Backup and Recovery Agent")
+app = FastAPI(
+    title="SaaS Backup and Recovery Agent",
+    description="""
+    ## GitHub Authentication
+
+    [Login with GitHub](http://16.179.115.145:8000/auth/login)
+
+    Connect your GitHub account before using the repository backup endpoints.
+    """
+)
+
+app.swagger_ui_init_oauth = {
+    "clientId": GITHUB_CLIENT_ID,
+}
 
 # Temporarily store OAuth states during login
 oauth_states = set()
