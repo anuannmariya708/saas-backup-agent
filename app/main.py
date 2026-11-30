@@ -39,12 +39,12 @@ from app.config import (
 app = FastAPI(
     title="SaaS Backup and Recovery Agent",
     description="""
-    ## GitHub Authentication
+## GitHub Authentication
 
-    [Login with GitHub](http://16.179.115.145:8000/auth/login)
+[Login with GitHub](http://16.179.115.145:8000/auth/login)
 
-    Connect your GitHub account before using the repository backup endpoints.
-    """
+Connect your GitHub account before using the repository backup endpoints.
+"""
 )
 
 app.swagger_ui_init_oauth = {
