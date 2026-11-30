@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from app.github_client import get_user, get_repos, get_issues
 from app.s3_storage import upload_json
 from app.database import SessionLocal
-from app.models import Backup
+from app.models import Backup, User
 
 from app.graph_db import save_repo_graph
 
@@ -48,7 +48,15 @@ def create_backup(token: str, owner: str, repo: str):
     db = SessionLocal()
 
     try:
+        db_user = db.query(User).filter(
+            User.github_username == user["login"]
+        ).first()
+
+        if db_user is None:
+            raise ValueError("GitHub user is not registered")
+
         backup_record = Backup(
+            user_id=db_user.id,
             owner=owner,
             repo=repo,
             s3_key=s3_key,

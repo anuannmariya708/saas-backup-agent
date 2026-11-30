@@ -13,10 +13,10 @@ from app.backup_service import create_backup
 from sqlalchemy.orm import Session
 from fastapi import Depends
 
-from app.database import get_db
-from app.models import Backup
+from app.database import get_db, SessionLocal
+from app.models import Backup, User
 
-from app.recovery_service import preview_restore
+from app.recovery_service import preview_restore, restore_backup
 
 import json
 from fastapi import Request
@@ -173,7 +173,37 @@ def github_callback(
         github_user = user_response.json()
         username = github_user["login"]
 
-        # Temporarily store tokens for local testing
+        # Save or update the GitHub user in PostgreSQL
+        db = SessionLocal()
+        try:
+            github_id = github_user["id"]
+            db_user = db.query(User).filter(
+                User.github_id == github_id
+            ).first()
+
+            if db_user:
+                db_user.github_username = username
+                db_user.access_token = access_token
+            else:
+                db_user = User(
+                    github_id=github_id,
+                    github_username=username,
+                    access_token=access_token
+                )
+                db.add(db_user)
+
+            db.commit()
+            db.refresh(db_user)
+        except Exception:
+            db.rollback()
+            raise HTTPException(
+                status_code=500,
+                detail="Could not save GitHub user"
+            )
+        finally:
+            db.close()
+
+        # Keep temporary storage for existing endpoints during migration
         user_tokens[username] = {
             "access_token": access_token,
             "refresh_token": token_data.get("refresh_token")
@@ -330,21 +360,36 @@ def list_backups(db: Session = Depends(get_db)):
 # Preview the recovery of a selected backup
 @app.get("/restore/{backup_id}/preview")
 def restore_preview(backup_id: int):
+    token_data = user_tokens.get("anuannmariya708")
+
+    if not token_data:
+        raise HTTPException(status_code=401, detail="Please connect GitHub first")
 
     try:
-        return preview_restore(backup_id)
-
+        return preview_restore(backup_id, token_data["access_token"])
     except ValueError as error:
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        )
+        raise HTTPException(status_code=404, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=str(error))
 
-    except RuntimeError as error:
-        raise HTTPException(
-            status_code=502,
-            detail=str(error)
-        )
+
+# Restore missing issues only when explicitly confirmed
+@app.post("/restore/{backup_id}")
+def restore_repository(backup_id: int, dry_run: bool = True):
+    token_data = user_tokens.get("anuannmariya708")
+
+    if not token_data:
+        raise HTTPException(status_code=401, detail="Please connect GitHub first")
+
+    try:
+        if dry_run:
+            return preview_restore(backup_id, token_data["access_token"])
+
+        return restore_backup(backup_id, token_data["access_token"])
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=str(error))
 
 
 @app.post("/webhooks/github")

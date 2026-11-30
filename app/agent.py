@@ -1,4 +1,3 @@
-
 import os
 
 from langchain_aws import ChatBedrockConverse
@@ -8,23 +7,25 @@ from langgraph.prebuilt import create_react_agent
 
 from app.database import SessionLocal
 from app.models import Backup
-from app.recovery_service import preview_restore
 
 
-# List backups for a specific GitHub repository
 @tool
-def list_backups(owner: str, repo: str):
-    """List all saved backups for a GitHub repository."""
+def list_backups(owner: str = "", repo: str = ""):
+    """List recent backups. Owner and repo are optional filters."""
     db = SessionLocal()
 
     try:
+        query = db.query(Backup)
+
+        if owner:
+            query = query.filter(Backup.owner == owner)
+
+        if repo:
+            query = query.filter(Backup.repo == repo)
+
         backups = (
-            db.query(Backup)
-            .filter(
-                Backup.owner == owner,
-                Backup.repo == repo
-            )
-            .order_by(Backup.created_at.desc())
+            query.order_by(Backup.created_at.desc())
+            .limit(10)
             .all()
         )
 
@@ -43,7 +44,6 @@ def list_backups(owner: str, repo: str):
         db.close()
 
 
-# Return the issue count for a backup
 @tool
 def count_issues(backup_id: int):
     """Return the number of issues stored in a backup."""
@@ -65,30 +65,6 @@ def count_issues(backup_id: int):
         db.close()
 
 
-# Preview a restore without changing GitHub
-@tool
-def restore_dry_run(owner: str, repo: str, backup_id: int):
-    """Preview restoring a backup without modifying GitHub."""
-    backup = list_backups.invoke({
-        "owner": owner,
-        "repo": repo
-    })
-
-    matching_backup = next(
-        (
-            item for item in backup
-            if item["id"] == backup_id
-        ),
-        None
-    )
-
-    if matching_backup is None:
-        return "Backup does not belong to this repository"
-
-    return preview_restore(backup_id)
-
-
-# Build the LangGraph agent using the selected language model
 def build_agent():
     provider = os.getenv("LLM_PROVIDER", "bedrock").lower()
 
@@ -110,8 +86,7 @@ def build_agent():
 
     tools = [
         list_backups,
-        count_issues,
-        restore_dry_run
+        count_issues
     ]
 
     return create_react_agent(model, tools)

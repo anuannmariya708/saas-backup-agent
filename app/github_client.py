@@ -103,3 +103,32 @@ def get_issues(token: str, owner: str, repo: str):
         page += 1
 
     return all_issues
+
+
+# Create an issue in a GitHub repository during restoration
+def create_issue(token: str, owner: str, repo: str, issue_data: dict):
+    url = f"{GITHUB_API_URL}/repos/{owner}/{repo}/issues"
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json"
+    }
+
+    payload = {
+        "title": issue_data["title"],
+        "body": issue_data.get("body") or "",
+        "labels": [
+            label["name"] if isinstance(label, dict) else label
+            for label in issue_data.get("labels", [])
+        ]
+    }
+
+    response = httpx.post(
+        url,
+        headers=headers,
+        json=payload,
+        timeout=10.0
+    )
+    response.raise_for_status()
+
+    return response.json()

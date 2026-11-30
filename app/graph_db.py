@@ -1,13 +1,10 @@
-
 import os
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
-# Load database settings from .env.
 load_dotenv()
 
 
-# Create a connection to the Neo4j database.
 def get_driver():
     uri = os.getenv("NEO4J_URI")
     username = os.getenv("NEO4J_USER")
@@ -16,13 +13,9 @@ def get_driver():
     if not uri or not username or not password:
         raise ValueError("Neo4j settings are missing from .env")
 
-    return GraphDatabase.driver(
-        uri,
-        auth=(username, password)
-    )
+    return GraphDatabase.driver(uri, auth=(username, password))
 
 
-# Check whether the application can connect to Neo4j.
 def check_graph_connection():
     driver = get_driver()
     try:
@@ -32,7 +25,6 @@ def check_graph_connection():
         driver.close()
 
 
-# Save repository, owner, issues and their relationships in Neo4j.
 def save_repo_graph(owner, repo, issues):
     driver = get_driver()
     repo_full_name = f"{owner}/{repo}"
@@ -48,6 +40,8 @@ def save_repo_graph(owner, repo, issues):
                 owner=owner,
                 repo_full_name=repo_full_name
             )
+
+            current_numbers = [issue["number"] for issue in issues]
 
             for issue in issues:
                 session.run(
@@ -83,11 +77,22 @@ def save_repo_graph(owner, repo, issues):
                         number=issue["number"],
                         opened_by=opened_by
                     )
+
+            session.run(
+                """
+                MATCH (r:Repo {full_name: $repo_full_name})
+                      -[:HAS_ISSUE]->(i:Issue)
+                WHERE NOT i.number IN $current_numbers
+                DETACH DELETE i
+                """,
+                repo_full_name=repo_full_name,
+                current_numbers=current_numbers
+            )
+
     finally:
         driver.close()
 
 
-# Retrieve repository issues and the users who opened them.
 def get_repo_graph(owner, repo):
     driver = get_driver()
     repo_full_name = f"{owner}/{repo}"
